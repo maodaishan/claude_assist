@@ -61,7 +61,7 @@ function renderTabs() {
       class: 'tab', 'data-view': t.id, title: `${t.id}  ${t.dir}`,
       onclick: () => showView(t.id),
       onauxclick: (e) => { if (e.button === 1) closeTab(t.id); },
-    }, el('span', { class: 'dot ' + t.state }), t.label, el('span', { class: 'x', title: '关闭标签（会话仍在 VPS 上保留）', onclick: (e) => { e.stopPropagation(); closeTab(t.id); } }, '×'))),
+    }, el('span', { class: 'dot ' + t.state }), t.label, el('span', { class: 'x', title: '关闭标签：只断开连接，VPS 上的会话继续运行', onclick: (e) => { e.stopPropagation(); closeTab(t.id); } }, '×'))),
   );
   for (const t of $$('#tabs .tab')) t.classList.toggle('active', t.dataset.view === activeView);
 }
@@ -97,6 +97,7 @@ function openTab(spec, focus = true) {
     el('button', { class: 'mini', title: '选 Windows 文件上传到 VPS，并把路径填进对话', onclick: () => pickUpload(tab) }, '📎 发送文件'),
     el('button', { class: 'mini', title: '在文件传输里打开该项目目录', onclick: () => { Files.gotoRemote(tab.dir); showView('files'); } }, '📁 项目文件'),
     el('button', { class: 'mini', title: '断开并重新连接', onclick: () => cc.term.reconnect(id) }, '⟳ 重连'),
+    el('button', { class: 'mini danger', title: '结束 VPS 上的这个 tmux 会话（里面的 claude/codex 会退出）', onclick: () => killSession(id) }, '⏻ 结束会话'),
   );
   view.append(bar, host, status);
   $('#views').append(view);
@@ -669,6 +670,13 @@ async function boot() {
   config = await cc.config.get();
   bindSettings();
   $('#btn-refresh-sessions').onclick = refreshSessions;
+  // Collapsible sidebar (remembered per machine).
+  const setSide = (collapsed) => {
+    document.body.classList.toggle('side-collapsed', collapsed);
+    try { localStorage.setItem('sideCollapsed', collapsed ? '1' : ''); } catch {}
+  };
+  try { setSide(localStorage.getItem('sideCollapsed') === '1'); } catch {}
+  $('#btn-side').onclick = () => setSide(!document.body.classList.contains('side-collapsed'));
   for (const n of $$('#side .nav[data-view]')) n.onclick = () => showView(n.dataset.view);
   $('#btn-usage-refresh').onclick = () => Usage.load();
   // Stop files dropped outside drop zones from navigating the window.

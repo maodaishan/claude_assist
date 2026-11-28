@@ -1,6 +1,6 @@
 {
   "name": "ccdeck",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Claude/Codex VPS workbench",
   "main": "main.js",
   "private": true,
