@@ -1,36 +1,32 @@
 #!/usr/bin/env bash
-# Build a portable Windows x64 package (no installer, no wine needed):
-#   official Electron win32 zip + this app in resources/app.
-# Output: dist/CCDeck-win-x64.zip  -> unzip anywhere on Windows, run CCDeck.exe
+# Build the Windows installer folder: dist/ccdeck-setup/{install.cmd, install.ps1, app.zip} (~1 MB)
+# install.ps1 downloads the Electron runtime on the Windows side (npmmirror, GitHub fallback),
+# verifies its SHA256, and installs to %LOCALAPPDATA%\CCDeck. Re-running only replaces app.zip.
 set -euo pipefail
 cd "$(dirname "$0")"
 EV=$(node -p "require('./node_modules/electron/package.json').version")
-APPV=$(node -p "require('./package.json').version")
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/ccdeck"
-ZIP="$CACHE/electron-v$EV-win32-x64.zip"
+EZIP="$CACHE/electron-v$EV-win32-x64.zip"
 mkdir -p "$CACHE"
-if [ ! -f "$ZIP" ]; then
-  echo "downloading electron $EV for win32-x64…"
-  curl -fL --retry 3 -o "$ZIP.part" "https://github.com/electron/electron/releases/download/v$EV/electron-v$EV-win32-x64.zip"
-  mv "$ZIP.part" "$ZIP"
+if [ ! -f "$EZIP" ]; then
+  echo "downloading electron $EV for win32-x64 (to pin its sha256)…"
+  curl -fL --retry 3 -o "$EZIP.part" "https://github.com/electron/electron/releases/download/v$EV/electron-v$EV-win32-x64.zip"
+  mv "$EZIP.part" "$EZIP"
 fi
+ESHA=$(sha256sum "$EZIP" | awk '{print toupper($1)}')
 
-OUT=dist/CCDeck-win-x64
-rm -rf dist && mkdir -p "$OUT"
-unzip -q "$ZIP" -d "$OUT"
-mv "$OUT/electron.exe" "$OUT/CCDeck.exe"
-rm -f "$OUT/resources/default_app.asar"
-
-APP="$OUT/resources/app"
-mkdir -p "$APP"
+rm -rf dist && mkdir -p dist/stage/app dist/ccdeck-setup
+APP=dist/stage/app
 cp -r main.js preload.js renderer package.json package-lock.json "$APP/"
 # production deps only, pure JS (ssh2 falls back from its optional native crypto)
 (cd "$APP" && npm ci --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund --loglevel=error)
 rm -f "$APP/package-lock.json"
 find "$APP/node_modules" -type d -empty -delete
-cp README.md "$OUT/README.md" 2>/dev/null || true
+find dist/stage -exec touch {} +
+(cd dist/stage && zip -qrX -9 ../ccdeck-setup/app.zip app)
 
-# Windows Explorer is picky: no unix extra fields, sane timestamps
-find "$OUT" -exec touch {} +
-(cd dist && zip -qrX -9 "CCDeck-$APPV-win-x64.zip" CCDeck-win-x64)
-ls -lh dist/*.zip
+# PowerShell 5.1 needs a UTF-8 BOM to read non-ASCII scripts correctly
+{ printf '\xEF\xBB\xBF'; sed -e "s/__ELECTRON_VERSION__/$EV/" -e "s/__ELECTRON_SHA256__/$ESHA/" install/install.ps1; } > dist/ccdeck-setup/install.ps1
+cp install/install.cmd dist/ccdeck-setup/
+rm -rf dist/stage
+ls -lh dist/ccdeck-setup

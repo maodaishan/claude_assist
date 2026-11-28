@@ -11,7 +11,12 @@
 
 ## 安装（Windows）
 
-1. 下载 `CCDeck-<版本>-win-x64.zip`，解压到任意目录，运行 `CCDeck.exe`。
+1. 在 VPS 上运行 `./build-win.sh`，生成 `dist/ccdeck-setup/` 文件夹，大约 1MB。在 Windows 的 PowerShell 里把它传过来：
+   ```
+   scp -r 你的VPS:~/claude_assist/dist/ccdeck-setup .
+   ```
+   双击里面的 `install.cmd`。脚本会从 npmmirror（失败时改用 GitHub）下载 Electron 运行时，大约 110MB，校验 SHA256 后装到 `%LOCALAPPDATA%\CCDeck`，并在桌面创建快捷方式。
+   **以后更新**：重复上面两步就行。运行时已经装过会跳过，只替换约 1MB 的程序文件。
 2. 第一次启动会弹出「设置」，需要填：
    - **主机 / 端口 / 用户名**：VPS 的地址。如果 `C:\Users\你\.ssh\config` 里已经配过，可以用下拉框直接导入。
    - **私钥文件**：比如 `C:\Users\你\.ssh\id_ed25519`。私钥有密码的话，把密码填在「私钥密码」里。
@@ -39,7 +44,7 @@
 ```bash
 npm install
 npm start            # 需要图形界面
-./build-win.sh       # 在 Linux 上打 Windows 便携包 -> dist/CCDeck-<版本>-win-x64.zip
+./build-win.sh       # 生成 Windows 安装文件夹 -> dist/ccdeck-setup/
 ```
 
 结构：`main.js` 是主进程，负责 SSH/tmux、SFTP 和用量查询；`preload.js` 是 IPC 桥；`renderer/` 是界面，终端用 xterm.js。
