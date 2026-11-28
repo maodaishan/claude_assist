@@ -30,5 +30,7 @@ rm -f "$APP/package-lock.json"
 find "$APP/node_modules" -type d -empty -delete
 cp README.md "$OUT/README.md" 2>/dev/null || true
 
-(cd dist && zip -qr "CCDeck-$APPV-win-x64.zip" CCDeck-win-x64)
+# Windows Explorer is picky: no unix extra fields, sane timestamps
+find "$OUT" -exec touch {} +
+(cd dist && zip -qrX -9 "CCDeck-$APPV-win-x64.zip" CCDeck-win-x64)
 ls -lh dist/*.zip
