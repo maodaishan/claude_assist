@@ -1,6 +1,6 @@
 'use strict';
 // CCDeck main process: SSH terminals (tmux attach), SFTP file transfer, usage dashboard.
-const { app, BrowserWindow, ipcMain, clipboard, dialog, safeStorage, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, clipboard, dialog, safeStorage, shell, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
@@ -237,6 +237,7 @@ function attachCommand({ session, dir, startCmd }) {
     'fi',
   ];
   if (config.tmuxMouse) parts.push('tmux set-option -t "=$S:" mouse on >/dev/null 2>&1');
+  parts.push('tmux set-option -s focus-events on >/dev/null 2>&1'); // Claude Code wants focus reporting
   parts.push('exec tmux -u attach-session -t "=$S"');
   return parts.join('; ');
 }
@@ -656,6 +657,21 @@ function createWindow() {
 app.whenReady().then(() => {
   loadConfig();
   createWindow();
+  // After sleep the old TCP connections are dead but keepalive needs ~30s to notice:
+  // reconnect every terminal right away.
+  powerMonitor.on('resume', () => {
+    setTimeout(() => {
+      resetAux();
+      for (const [id, t] of terms) {
+        if (t.closed) continue;
+        t.attempt = 0;
+        const c = t.client;
+        t.client = null;
+        try { c && c.end(); } catch {}
+        termConnect(id);
+      }
+    }, 1500);
+  });
 });
 
 app.on('window-all-closed', () => {

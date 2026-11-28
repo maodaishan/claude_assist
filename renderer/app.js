@@ -89,14 +89,31 @@ function openTab(spec, focus = true) {
   const view = el('section', { class: 'view term-view', 'data-tab': id });
   const status = el('div', { class: 'term-status' });
   const host = el('div', { class: 'term-host' });
+  // Clear the conversation context: /clear for Claude Code, /new for Codex.
+  // Decide at click time from what actually runs in the pane (falls back to the start command).
+  const clearBtn = el('button', {
+    class: 'mini', title: '清空对话上下文（Claude 发 /clear，Codex 发 /new）',
+    onclick: async () => {
+      if (tab.state !== 'connected') return toast('还没连上', 'err');
+      await refreshSessions();
+      const running = (remoteSessions.find((s) => s.name === id) || {}).cmd || '';
+      const what = /codex/i.test(running) ? 'codex' : /claude/i.test(running) ? 'claude'
+        : /\bcodex\b/.test(tab.startCmd) ? 'codex' : /\bclaude\b/.test(tab.startCmd) ? 'claude' : '';
+      if (!what) return toast(`这个会话里跑的是 ${running || '未知程序'}，不是 claude/codex`, 'err');
+      cc.term.input(id, what === 'codex' ? '/new' : '/clear');
+      setTimeout(() => cc.term.input(id, '\r'), 150); // let the slash-command menu settle first
+      tab.term.focus();
+    },
+  }, '🧹 清空');
   const bar = el('div', { class: 'term-bar' },
     el('span', { class: 'term-title' }, tab.label),
     el('span', { class: 'muted small' }, `${id} · ${tab.dir}`),
     el('span', { class: 'spacer' }),
+    clearBtn,
+    el('button', { class: 'mini', title: '断开并重新连接', onclick: () => cc.term.reconnect(id) }, '⟳ 重连'),
     el('button', { class: 'mini', title: '把剪贴板里的截图上传到 VPS，并把路径填进对话', onclick: () => pasteImage(tab) }, '🖼 粘贴截图'),
     el('button', { class: 'mini', title: '选 Windows 文件上传到 VPS，并把路径填进对话', onclick: () => pickUpload(tab) }, '📎 发送文件'),
     el('button', { class: 'mini', title: '在文件传输里打开该项目目录', onclick: () => { Files.gotoRemote(tab.dir); showView('files'); } }, '📁 项目文件'),
-    el('button', { class: 'mini', title: '断开并重新连接', onclick: () => cc.term.reconnect(id) }, '⟳ 重连'),
     el('button', { class: 'mini danger', title: '结束 VPS 上的这个 tmux 会话（里面的 claude/codex 会退出）', onclick: () => killSession(id) }, '⏻ 结束会话'),
   );
   view.append(bar, host, status);
@@ -665,6 +682,22 @@ function bindSettings() {
   });
 }
 
+// Reconnect offline tabs right away (window focus / network back) instead of waiting for backoff.
+// A detached ('ended') tab is only re-attached if its session still exists, so we never
+// silently recreate a session that was killed elsewhere.
+let reconnecting = false;
+async function reconnectOffline() {
+  if (reconnecting || !config || !config.host) return;
+  reconnecting = true;
+  try {
+    await refreshSessions();
+    const alive = new Set(remoteSessions.map((s) => s.name));
+    for (const t of tabs.values()) {
+      if (t.state === 'error' || t.state === 'reconnecting' || (t.state === 'ended' && alive.has(t.id))) cc.term.reconnect(t.id);
+    }
+  } finally { reconnecting = false; }
+}
+
 // ================================================================ boot
 async function boot() {
   config = await cc.config.get();
@@ -682,7 +715,9 @@ async function boot() {
   // Stop files dropped outside drop zones from navigating the window.
   window.addEventListener('dragover', (e) => e.preventDefault());
   window.addEventListener('drop', (e) => e.preventDefault());
-  window.addEventListener('focus', refreshSessions);
+  window.addEventListener('focus', reconnectOffline);
+  window.addEventListener('online', reconnectOffline);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) reconnectOffline(); });
   setInterval(refreshSessions, 20000);
 
   renderTabs();
