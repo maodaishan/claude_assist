@@ -29,6 +29,7 @@
 
 | 操作 | 效果 |
 |---|---|
+| Enter / Shift+Enter | 发送 / 换行（Shift+Enter 发送的是 ESC+回车，Claude Code 会把它当作换行） |
 | Ctrl+V | 粘贴文字；剪贴板是图片时上传并填入路径 |
 | 选中文字后按 Ctrl+C / Ctrl+Shift+C | 复制（没选中文字时 Ctrl+C 是中断） |
 | 右键 | 有选中文字就复制，否则粘贴 |

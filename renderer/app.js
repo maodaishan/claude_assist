@@ -126,6 +126,12 @@ function openTab(spec, focus = true) {
       ev.preventDefault();
       return false;
     }
+    // Shift+Enter -> ESC CR (Meta+Enter): survives ssh+tmux, and Claude Code / Codex insert a newline for it.
+    if (ev.key === 'Enter' && ev.shiftKey && !ev.ctrlKey && !ev.altKey) {
+      cc.term.input(id, '\x1b\r');
+      ev.preventDefault();
+      return false;
+    }
     // Ctrl+V / Ctrl+Shift+V: let the browser fire a native paste event (handled below).
     if (ev.ctrlKey && k === 'v') return false;
     return true;
