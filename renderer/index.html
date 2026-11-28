@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<title>CCDeck</title>
+<link rel="stylesheet" href="../node_modules/@xterm/xterm/css/xterm.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <aside id="side">
+    <div class="brand">CCDeck</div>
+    <div class="sec">项目 <button class="mini" id="btn-refresh-sessions" title="刷新会话列表">⟳</button></div>
+    <div id="projects"></div>
+    <div class="sec">工具</div>
+    <button class="nav" data-view="files">📁 文件传输</button>
+    <button class="nav" data-view="usage">📊 用量看板</button>
+    <div class="spacer"></div>
+    <div id="conn-line" class="muted small"></div>
+    <button class="nav" id="btn-settings">⚙ 设置</button>
+  </aside>
+
+  <main>
+    <div id="tabs"></div>
+    <div id="views">
+      <section class="view" id="view-welcome">
+        <div class="welcome">
+          <h1>CCDeck</h1>
+          <p>左边点项目名打开对话；同一项目要并行做两件事，点项目下的「＋ 并行任务」。</p>
+          <p id="welcome-setup" class="warn" hidden>还没有配置 VPS 连接 —— 先点左下角 <b>⚙ 设置</b>。</p>
+          <ul class="muted">
+            <li>终端里 <kbd>Ctrl</kbd>+<kbd>V</kbd>：粘贴文字；剪贴板是截图时自动上传到 VPS 并填入路径</li>
+            <li>把 Windows 文件拖进终端：上传到 VPS 并填入路径</li>
+            <li>选中文字后 <kbd>Ctrl</kbd>+<kbd>C</kbd> 复制（没选中时就是中断）；右键：有选中则复制，否则粘贴</li>
+            <li>tmux 开了鼠标模式：滚轮翻历史；按住 <kbd>Shift</kbd> 拖动才是选中文字</li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="view" id="view-files">
+        <div class="fm">
+          <div class="pane" id="pane-r">
+            <div class="pane-head">
+              <span class="pane-title">VPS</span>
+              <select class="places"></select>
+              <button class="mini act-up" title="上一级">↑</button>
+              <button class="mini act-refresh" title="刷新">⟳</button>
+              <button class="mini act-mkdir" title="新建文件夹">＋📁</button>
+              <button class="mini act-delete danger" title="删除选中">🗑</button>
+              <label class="small"><input type="checkbox" class="act-hidden"> 显示隐藏文件</label>
+            </div>
+            <input class="path" spellcheck="false">
+            <div class="list" tabindex="0"></div>
+            <div class="pane-foot small muted"></div>
+          </div>
+          <div class="mid">
+            <button id="btn-download" title="把左边选中的下载到右边当前目录">下载 →</button>
+            <button id="btn-upload" title="把右边选中的上传到左边当前目录">← 上传</button>
+          </div>
+          <div class="pane" id="pane-l">
+            <div class="pane-head">
+              <span class="pane-title">本机</span>
+              <select class="places"></select>
+              <button class="mini act-up" title="上一级">↑</button>
+              <button class="mini act-refresh" title="刷新">⟳</button>
+              <button class="mini act-mkdir" title="新建文件夹">＋📁</button>
+              <button class="mini act-reveal" title="在资源管理器中显示">↗</button>
+              <label class="small"><input type="checkbox" class="act-hidden"> 显示隐藏文件</label>
+            </div>
+            <input class="path" spellcheck="false">
+            <div class="list" tabindex="0"></div>
+            <div class="pane-foot small muted"></div>
+          </div>
+        </div>
+        <div id="xfer-bar" class="small"></div>
+      </section>
+
+      <section class="view" id="view-usage">
+        <div class="usage-head">
+          <h2>用量看板</h2>
+          <button id="btn-usage-refresh">⟳ 刷新</button>
+          <span id="usage-time" class="muted small"></span>
+        </div>
+        <div id="usage-body" class="usage-grid"></div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<dialog id="dlg-settings">
+  <form method="dialog" id="form-settings">
+    <h2>设置</h2>
+    <fieldset>
+      <legend>VPS 连接</legend>
+      <label>从 ~/.ssh/config 导入 <select id="s-import"><option value="">—</option></select></label>
+      <div class="row">
+        <label class="grow">主机 <input id="s-host" required></label>
+        <label style="width:90px">端口 <input id="s-port" type="number" value="22"></label>
+        <label>用户名 <input id="s-user" required></label>
+      </div>
+      <div class="row">
+        <label class="grow">私钥文件 <input id="s-key" placeholder="C:\Users\你\.ssh\id_ed25519"></label>
+        <button type="button" id="s-key-pick">浏览…</button>
+      </div>
+      <div class="row">
+        <label class="grow">私钥密码（没有就留空） <input id="s-pass" type="password" placeholder="不修改请留空"></label>
+        <label class="grow">或登录密码 <input id="s-pw" type="password" placeholder="不修改请留空"></label>
+      </div>
+      <label class="small"><input type="checkbox" id="s-agent"> 同时使用 Windows OpenSSH agent</label>
+      <div class="row">
+        <button type="button" id="s-test">测试连接</button>
+        <button type="button" id="s-resethk">重置主机指纹</button>
+        <span id="s-test-out" class="small"></span>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>项目（tmux 会话名为 cc-<i>标识</i>）</legend>
+      <div id="s-projects"></div>
+      <button type="button" id="s-add-proj">＋ 添加项目</button>
+    </fieldset>
+    <fieldset>
+      <legend>终端</legend>
+      <div class="row">
+        <label><input type="checkbox" id="s-mouse"> tmux 鼠标模式（滚轮翻历史）</label>
+        <label style="width:120px">字号 <input id="s-font" type="number" min="9" max="28"></label>
+      </div>
+    </fieldset>
+    <div class="row end">
+      <button value="cancel" formnovalidate>取消</button>
+      <button value="ok" class="primary" id="s-save">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-task">
+  <form method="dialog" id="form-task">
+    <h2>并行任务 · <span id="t-proj"></span></h2>
+    <p class="small muted">同一项目开第二个独立对话（单独的 tmux 会话），和主对话互不干扰。</p>
+    <label>任务名（英文/数字/短横线） <input id="t-name" pattern="[A-Za-z0-9_-]+" required placeholder="例如 fix-login"></label>
+    <label>启动命令
+      <select id="t-cmd">
+        <option value="claude">claude</option>
+        <option value="codex">codex</option>
+        <option value="">（空 shell）</option>
+      </select>
+    </label>
+    <label class="small"><input type="checkbox" id="t-wt"> 建独立的 git worktree（两个对话都会改代码时推荐，避免互相覆盖）</label>
+    <p class="small muted" id="t-wt-hint">worktree 位置：<code id="t-wt-dir"></code>，分支 <code>ccdeck/任务名</code>。做完后合并分支即可。</p>
+    <div class="row end">
+      <button value="cancel" formnovalidate>取消</button>
+      <button value="ok" class="primary">创建并打开</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast"></div>
+
+<script src="../node_modules/@xterm/xterm/lib/xterm.js"></script>
+<script src="../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

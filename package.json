@@ -1,0 +1,14 @@
+{
+  "name": "ccdeck",
+  "version": "0.1.0",
+  "description": "Claude/Codex VPS workbench",
+  "main": "main.js",
+  "private": true,
+  "scripts": { "start": "electron ." },
+  "dependencies": {
+    "@xterm/xterm": "5.5.0",
+    "@xterm/addon-fit": "0.10.0",
+    "ssh2": "1.16.0"
+  },
+  "devDependencies": { "electron": "33.4.11" }
+}

@@ -1,0 +1,47 @@
+# CCDeck
+
+在 Windows 上管理 VPS 里的 Claude Code / Codex 对话的桌面小工具。Claude 跑在 VPS 的 tmux 里，CCDeck 用 SSH 接进去，按项目开标签页。
+
+- **按项目分标签**：每个项目对应一个 tmux 会话 `cc-<项目>`。点项目名就会接入，会话不存在时自动新建并启动 `claude`。
+- **断线自动重连**：网络断开后自动重连回原来的 tmux 会话，不用手动 ssh、`tmux attach`。重启程序后，上次开着的标签也会恢复。
+- **同一项目并行做两件事**：点「＋ 并行任务」，会再开一个独立会话 `cc-<项目>--<任务名>`，启动命令可以选 claude 或 codex。可以勾选建立独立的 git worktree（位置是 `<项目目录>-wt/<任务名>`，分支是 `ccdeck/<任务名>`），两个对话就不会改到同一份文件。
+- **文件传输**：左边是 VPS，右边是本机。可以选中后点按钮传，可以在两边之间拖动，也可以从资源管理器直接拖到 VPS 那一栏。支持文件夹，有进度显示。
+- **截图和文件发给 Claude**：剪贴板里是截图时，在终端按 Ctrl+V 会自动上传到 `~/.ccdeck/inbox/<项目>/`，并把路径填进对话。把文件拖进终端效果一样。
+- **用量看板**：显示 Claude 订阅的 5 小时 / 7 天额度，以及 Codex 的额度，每次切过去都会查询一次。
+
+## 安装（Windows）
+
+1. 下载 `CCDeck-<版本>-win-x64.zip`，解压到任意目录，运行 `CCDeck.exe`。
+2. 第一次启动会弹出「设置」，需要填：
+   - **主机 / 端口 / 用户名**：VPS 的地址。如果 `C:\Users\你\.ssh\config` 里已经配过，可以用下拉框直接导入。
+   - **私钥文件**：比如 `C:\Users\你\.ssh\id_ed25519`。私钥有密码的话，把密码填在「私钥密码」里。
+   - 点「测试连接」，成功后保存。
+3. 在设置里也能增删项目，每个项目有四项：标识、显示名、VPS 上的目录、启动命令。
+
+配置保存在 `%APPDATA%\ccdeck\config.json`。密码用 Windows DPAPI 加密保存。第一次连接时会记录主机指纹，之后指纹变了会拒绝连接。
+
+## 终端操作
+
+| 操作 | 效果 |
+|---|---|
+| Ctrl+V | 粘贴文字；剪贴板是图片时上传并填入路径 |
+| 选中文字后按 Ctrl+C / Ctrl+Shift+C | 复制（没选中文字时 Ctrl+C 是中断） |
+| 右键 | 有选中文字就复制，否则粘贴 |
+| 鼠标滚轮 | 翻 tmux 历史（设置里可以关掉 tmux 鼠标模式） |
+| 按住 Shift 拖动 | 选中文字（tmux 开着鼠标模式时） |
+| 会话已退出时按回车 | 重新接入 |
+| F12 / Ctrl+Shift+R | 开发者工具 / 重载界面 |
+
+关掉标签页只是断开连接，VPS 上的会话还在。侧栏里会话右边的 × 才是真的结束会话（kill tmux session）。
+
+## 开发 / 打包
+
+```bash
+npm install
+npm start            # 需要图形界面
+./build-win.sh       # 在 Linux 上打 Windows 便携包 -> dist/CCDeck-<版本>-win-x64.zip
+```
+
+结构：`main.js` 是主进程，负责 SSH/tmux、SFTP 和用量查询；`preload.js` 是 IPC 桥；`renderer/` 是界面，终端用 xterm.js。
+
+用量的数据来源：Claude 的额度读的是 VPS 上 `~/.claude/.credentials.json` 里的登录令牌，查询的是 Claude Code `/usage` 用的同一个接口（这个接口不是公开 API，以后可能会变）。Codex 的额度取自 `~/.codex/sessions` 里最近一次调用记下的 rate_limits。
