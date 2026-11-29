@@ -45,7 +45,7 @@ function showView(view) {
   for (const n of $$('#side .nav[data-view]')) n.classList.toggle('active', n.dataset.view === view);
   renderProjects();
   const tab = tabs.get(view);
-  if (tab) requestAnimationFrame(() => { fitTab(tab); tab.term.focus(); });
+  if (tab) { cc.focusWindow(); requestAnimationFrame(() => { fitTab(tab); tab.term.focus(); }); }
   if (view === 'files') Files.onShow();
   if (view === 'usage') Usage.load();
   persistTabs();
@@ -170,6 +170,13 @@ function openTab(spec, focus = true) {
     if (text) term.paste(text);
     else if (await cc.clipboardHasImage()) pasteImage(tab);
   });
+  // Clicking the terminal always reclaims keyboard focus (works around stuck focus after drag & drop).
+  host.addEventListener('mousedown', () => cc.focusWindow(), true);
+  // Keep a Shift+drag selection alive: tmux/Claude enable "report all mouse motion", and xterm.js
+  // clears the selection on any reported input. While text is selected, don't report plain hovering.
+  host.addEventListener('mousemove', (e) => {
+    if (e.buttons === 0 && term.hasSelection()) e.stopPropagation();
+  }, true);
   // Drop Windows files onto the terminal.
   host.addEventListener('dragover', (e) => { e.preventDefault(); host.classList.add('drop'); });
   host.addEventListener('dragleave', () => host.classList.remove('drop'));
@@ -311,7 +318,7 @@ function renderProjects() {
 }
 
 async function killSession(name) {
-  if (!confirm(`结束会话 ${name}？\n\n会杀掉 VPS 上的 tmux 会话（里面的 claude/codex 对话进程会退出）。`)) return;
+  if (!await confirmBox(`结束会话 ${name}？\n\n会杀掉 VPS 上的 tmux 会话（里面的 claude/codex 对话进程会退出）。`)) return;
   try {
     if (tabs.has(name)) closeTab(name);
     await cc.sessions.kill(name);
@@ -457,7 +464,7 @@ class Pane {
   async del() {
     const ps = this.selPaths();
     if (!ps.length) return;
-    if (!confirm(`在 VPS 上永久删除这 ${ps.length} 项？\n\n${ps.slice(0, 8).join('\n')}${ps.length > 8 ? '\n…' : ''}`)) return;
+    if (!await confirmBox(`在 VPS 上永久删除这 ${ps.length} 项？\n\n${ps.slice(0, 8).join('\n')}${ps.length > 8 ? '\n…' : ''}`)) return;
     try { await cc.rfs.del(ps); this.load(this.path); } catch (e) { toast(errMsg(e), 'err'); }
   }
   onDrop(ev, targetDir) {
@@ -513,7 +520,7 @@ const Files = {
     if (checkConflict) {
       const names = new Set(target.entries.map((e) => e.name));
       const clash = paths.map((p) => p.split(/[\\/]/).pop()).filter((n) => names.has(n));
-      if (clash.length && !confirm(`目标目录已有同名项，将被覆盖：\n${clash.slice(0, 8).join('\n')}${clash.length > 8 ? '\n…' : ''}\n\n继续？`)) return;
+      if (clash.length && !await confirmBox(`目标目录已有同名项，将被覆盖：\n${clash.slice(0, 8).join('\n')}${clash.length > 8 ? '\n…' : ''}\n\n继续？`)) return;
     }
     this.busy = true;
     try {
@@ -534,13 +541,35 @@ cc.xfer.onProgress((p) => {
   bar.classList.toggle('active', !p.done);
 });
 
+// In-page confirm. Native confirm()/alert() leave Electron on Windows unable to take keyboard
+// input until the window is re-activated, so never use them.
+function confirmBox(message, okText = '确定') {
+  return new Promise((resolve) => {
+    const d = el('dialog', {}, el('form', { method: 'dialog' },
+      el('p', { class: 'confirm-msg' }, message),
+      el('div', { class: 'row end' }, el('button', { value: 'cancel' }, '取消'), el('button', { value: 'ok', class: 'primary' }, okText))));
+    document.body.append(d);
+    d.onclose = () => { resolve(d.returnValue === 'ok'); d.remove(); refocus(); };
+    d.showModal();
+    $('button.primary', d).focus();
+  });
+}
+
+// Put keyboard focus back on the active terminal (also re-focuses the web contents itself).
+function refocus() {
+  const t = tabs.get(activeView);
+  if (!t) return;
+  cc.focusWindow();
+  requestAnimationFrame(() => t.term.focus());
+}
+
 function promptText(title) {
   return new Promise((resolve) => {
     const d = el('dialog', {}, el('form', { method: 'dialog' },
       el('h3', {}, title), el('input', { name: 'v', required: true }),
       el('div', { class: 'row end' }, el('button', { value: 'cancel', formnovalidate: true }, '取消'), el('button', { value: 'ok', class: 'primary' }, '确定'))));
     document.body.append(d);
-    d.onclose = () => { resolve(d.returnValue === 'ok' ? $('input', d).value.trim() : null); d.remove(); };
+    d.onclose = () => { resolve(d.returnValue === 'ok' ? $('input', d).value.trim() : null); d.remove(); refocus(); };
     d.showModal();
   });
 }

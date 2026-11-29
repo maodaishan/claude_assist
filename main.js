@@ -521,6 +521,10 @@ const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace('T', '
 
 ipcMain.handle('clipboard:hasImage', () => !clipboard.readImage().isEmpty());
 ipcMain.handle('clipboard:readText', () => clipboard.readText());
+ipcMain.on('win:focus', () => {
+  if (!win || win.isDestroyed() || !win.isFocused()) return; // never steal focus from other apps
+  win.webContents.focus();
+});
 ipcMain.handle('dialog:pickFiles', async () => {
   const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'] });
   return r.canceled ? [] : r.filePaths;

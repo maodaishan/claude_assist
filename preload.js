@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('cc', {
   clipboardHasImage: inv('clipboard:hasImage'),
   clipboardText: inv('clipboard:readText'),
   pickFiles: inv('dialog:pickFiles'),
+  focusWindow: () => ipcRenderer.send('win:focus'),
   usage: inv('usage:get'),
   config: {
     get: inv('config:get'),
