@@ -69,17 +69,33 @@ function renderTabs() {
 function persistTabs() {
   if (!config) return;
   cc.config.setTabs({
-    tabs: [...tabs.values()].map(({ id, key, task, dir, startCmd, label }) => ({ id, key, task, dir, startCmd, label })),
+    tabs: [...tabs.values()].map(({ id, key, task, dir, startCmd, label, shell }) => ({ id, key, task, dir, startCmd, label, shell })),
     active: activeView,
   });
 }
 
+// Plain shell tabs, each in its own tmux session cc-ssh-1, cc-ssh-2, … (persist like project tabs).
+const SSH_RE = /^cc-ssh-(\d+)$/;
+const sshLabel = (id) => `💻 SSH ${id.match(SSH_RE)[1]}`;
+// Re-attach the first existing shell session that has no tab; otherwise create the next free one.
+function openShellTab() {
+  const existing = remoteSessions.map((s) => s.name).filter((n) => SSH_RE.test(n) && !tabs.has(n))
+    .sort((a, b) => a.match(SSH_RE)[1] - b.match(SSH_RE)[1]);
+  if (existing.length) return openTab({ shell: true, id: existing[0] });
+  const taken = new Set([...tabs.keys(), ...remoteSessions.map((s) => s.name)]);
+  let n = 1;
+  while (taken.has(`cc-ssh-${n}`)) n++;
+  openTab({ shell: true, id: `cc-ssh-${n}` });
+}
+
 function openTab(spec, focus = true) {
-  // spec: { key, task, dir, startCmd, label }
-  const id = sessionName(spec.key, spec.task);
+  // spec: { key, task, dir, startCmd, label } or { shell: true, id, label }
+  const id = spec.shell ? (SSH_RE.test(spec.id) ? spec.id : 'cc-' + spec.id) : sessionName(spec.key, spec.task);
   if (tabs.has(id)) { if (focus) showView(id); return; }
-  const proj = projectByKey(spec.key);
-  const tab = {
+  const proj = spec.shell ? null : projectByKey(spec.key);
+  const tab = spec.shell ? {
+    id, key: null, task: null, dir: '~', startCmd: '', label: sshLabel(id), shell: true, state: 'connecting',
+  } : {
     id, key: spec.key, task: spec.task || null,
     dir: spec.dir || (proj && proj.dir) || '~',
     startCmd: spec.startCmd ?? (proj && proj.startCmd) ?? 'claude',
@@ -105,7 +121,15 @@ function openTab(spec, focus = true) {
       tab.term.focus();
     },
   }, '🧹 清空');
-  const bar = el('div', { class: 'term-bar' },
+  const bar = tab.shell ? el('div', { class: 'term-bar' },
+    el('span', { class: 'term-title' }, tab.label),
+    el('span', { class: 'muted small' }, `${config.username}@${config.host} · ${id}`),
+    el('span', { class: 'spacer' }),
+    el('button', { class: 'mini', title: '断开并重新连接', onclick: () => cc.term.reconnect(id) }, '⟳ 重连'),
+    el('button', { class: 'mini', title: '把剪贴板里的截图上传到 VPS，并把路径填进终端', onclick: () => pasteImage(tab) }, '🖼 粘贴截图'),
+    el('button', { class: 'mini', title: '选 Windows 文件上传到 VPS，并把路径填进终端', onclick: () => pickUpload(tab) }, '📎 发送文件'),
+    el('button', { class: 'mini danger', title: '结束 VPS 上的这个 tmux 会话（shell 会退出）', onclick: () => killSession(id) }, '⏻ 结束会话'),
+  ) : el('div', { class: 'term-bar' },
     el('span', { class: 'term-title' }, tab.label),
     el('span', { class: 'muted small' }, `${id} · ${tab.dir}`),
     el('span', { class: 'spacer' }),
@@ -145,7 +169,7 @@ function openTab(spec, focus = true) {
       return false;
     }
     // Shift+Enter -> ESC CR (Meta+Enter): survives ssh+tmux, and Claude Code / Codex insert a newline for it.
-    if (ev.key === 'Enter' && ev.shiftKey && !ev.ctrlKey && !ev.altKey) {
+    if (ev.key === 'Enter' && ev.shiftKey && !ev.ctrlKey && !ev.altKey && !tab.shell) {
       cc.term.input(id, '\x1b\r');
       ev.preventDefault();
       return false;
@@ -228,7 +252,7 @@ const quotePath = (p) => (/[\s'"$`\\]/.test(p) ? `'${p.replace(/'/g, `'\\''`)}'`
 async function pasteImage(tab) {
   try {
     toast('正在上传截图…');
-    const p = await cc.inbox.pasteImage(tab.key);
+    const p = await cc.inbox.pasteImage(tab.key || 'ssh');
     if (!p) return toast('剪贴板里没有图片', 'err');
     tab.term.paste(quotePath(p) + ' ');
     tab.term.focus();
@@ -239,7 +263,7 @@ async function pasteImage(tab) {
 async function sendFiles(tab, paths) {
   try {
     toast(`正在上传 ${paths.length} 个文件…`);
-    const remote = await cc.inbox.upload(tab.key, paths);
+    const remote = await cc.inbox.upload(tab.key || 'ssh', paths);
     tab.term.paste(remote.map(quotePath).join(' ') + ' ');
     tab.term.focus();
     toast('已上传，路径已填入');
@@ -278,8 +302,22 @@ async function refreshSessions() {
   renderProjects();
 }
 
+function renderShells() {
+  const names = new Set([...remoteSessions.map((s) => s.name), ...tabs.keys()].filter((n) => SSH_RE.test(n)));
+  $('#ssh-sessions').replaceChildren(...[...names].sort((a, b) => a.match(SSH_RE)[1] - b.match(SSH_RE)[1]).map((name) => {
+    const open = tabs.get(name);
+    const s = remoteSessions.find((x) => x.name === name);
+    return el('div', { class: 'sess' + (activeView === name ? ' active' : ''), title: s ? s.cwd : '', onclick: () => openTab({ shell: true, id: name }) },
+      el('span', { class: 'dot ' + (open ? open.state : 'idle') }),
+      el('span', { class: 'grow' }, sshLabel(name)),
+      el('span', { class: 'muted small' }, s ? s.cmd : ''),
+      s ? el('span', { class: 'x', title: '结束这个会话（杀掉 VPS 上的 tmux 会话）', onclick: (e) => { e.stopPropagation(); killSession(name); } }, '×') : null);
+  }));
+}
+
 function renderProjects() {
   if (!config) return;
+  renderShells();
   const box = $('#projects');
   box.replaceChildren();
   for (const p of config.projects) {
@@ -588,11 +626,12 @@ const Usage = {
   bar(label, pct, resetMs, note) {
     const now = Date.now();
     const expired = resetMs && resetMs < now;
-    const v = expired ? 0 : Math.round(pct);
-    const lvl = v >= 90 ? 'crit' : v >= 70 ? 'warn' : 'ok';
+    const used = expired ? 0 : Math.min(100, Math.max(0, Math.round(pct)));
+    const left = 100 - used; // bar shows what's LEFT: colored = remaining, track = used
+    const lvl = used >= 90 ? 'crit' : used >= 70 ? 'warn' : 'ok';
     return el('div', { class: 'meter' },
-      el('div', { class: 'meter-top' }, el('span', {}, label), el('b', { class: lvl }, expired ? '已重置' : v + '%')),
-      el('div', { class: 'meter-track' }, el('div', { class: 'meter-fill ' + lvl, style: `width:${Math.min(100, v)}%` })),
+      el('div', { class: 'meter-top' }, el('span', {}, label), el('b', { class: lvl }, expired ? '已重置 · 剩 100%' : `剩 ${left}%`)),
+      el('div', { class: 'meter-track' }, el('div', { class: 'meter-fill ' + lvl, style: `width:${left}%` })),
       el('div', { class: 'muted small' }, resetMs ? (expired ? `窗口在 ${fmtTime(resetMs)} 重置过了` : `${rel(resetMs - now)}后重置 · ${fmtTime(resetMs)}`) : '', note ? ' · ' + note : ''));
   },
   render(d) {
@@ -732,6 +771,7 @@ async function boot() {
   config = await cc.config.get();
   bindSettings();
   $('#btn-refresh-sessions').onclick = refreshSessions;
+  $('#btn-ssh').onclick = () => { if (!config.host) return toast('先在「设置」里配置 VPS 连接', 'err'); openShellTab(); };
   // Collapsible sidebar (remembered per machine).
   const setSide = (collapsed) => {
     document.body.classList.toggle('side-collapsed', collapsed);
